@@ -102,6 +102,20 @@ class Api::V1::RulesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "validation_failed", json_response["error"]
   end
 
+  test "serializes a set transaction type action" do
+    kind_rule = @family.rules.build(name: "Card payments", resource_type: "transaction", active: true)
+    kind_rule.conditions.build(condition_type: "transaction_name", operator: "like", value: "visa payment")
+    kind_rule.actions.build(action_type: "set_transaction_kind", value: "cc_payment")
+    kind_rule.save!
+
+    get api_v1_rule_url(kind_rule), headers: api_headers(@api_key)
+    assert_response :success
+
+    action = JSON.parse(response.body).dig("data", "actions").first
+    assert_equal "set_transaction_kind", action["action_type"]
+    assert_equal "cc_payment", action["value"]
+  end
+
   test "should show rule with conditions and actions" do
     get api_v1_rule_url(@rule), headers: api_headers(@api_key)
     assert_response :success

@@ -363,6 +363,24 @@ class Rule::ActionTest < ActiveSupport::TestCase
     assert_equal new_name, @txn1.reload.entry.name
   end
 
+  test "set_transaction_kind updates kind without creating a transfer" do
+    @txn1.update!(category: @grocery_category)
+
+    action = Rule::Action.new(
+      rule: @transaction_rule,
+      action_type: "set_transaction_kind",
+      value: "funds_movement"
+    )
+
+    assert_no_difference "Transfer.count" do
+      action.apply(Transaction.where(id: @txn1.id))
+    end
+
+    @txn1.reload
+    assert_equal "funds_movement", @txn1.kind
+    assert_nil @txn1.category_id
+  end
+
   test "set_investment_activity_label" do
     # Does not modify transactions that are locked (user edited them)
     @txn1.lock_attr!(:investment_activity_label)

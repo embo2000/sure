@@ -34,5 +34,8 @@ class Assistant::Function::GetRuleOptionsTest < ActiveSupport::TestCase
 
     category = result[:actions].find { |a| a[:action_type] == "set_transaction_category" }
     assert_match "get_categories", category[:values]
+
+    kind = result[:actions].find { |a| a[:action_type] == "set_transaction_kind" }
+    assert_equal Transaction.kinds.keys, kind[:values]
   end
 end

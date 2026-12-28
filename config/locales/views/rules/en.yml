@@ -122,6 +122,15 @@ en:
     actions:
       to_label: to
       value_placeholder: Enter a value
+      set_transaction_kind:
+        label: Set transaction type
+      transaction_kinds:
+        standard: Standard
+        funds_movement: Transfer
+        cc_payment: Credit card payment
+        loan_payment: Loan payment
+        one_time: One-time
+        investment_contribution: Investment contribution
       split:
         type_fixed: Fixed amount
         type_percentage: Percentage

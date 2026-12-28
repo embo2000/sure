@@ -843,6 +843,76 @@ class Family::AutoTransferMatchableTest < ActiveSupport::TestCase
     assert_includes sql, ":restrict_cross_currency_to_linked_accounts = FALSE"
     assert_equal 2, sql.scan(":require_common_writer = FALSE").size
     assert_equal 2, sql.scan(":exclude_same_wise_item = FALSE").size
+    assert_equal 2, sql.scan(":exclude_investment_credit_card_pairs = FALSE").size
+  end
+
+  test "does not auto-match an investment transaction with a credit card transaction" do
+    investment = accounts(:investment)
+    dividend = create_transaction(date: Date.current, account: investment, amount: -42.17, name: "ETF distribution")
+    purchase = create_transaction(date: Date.current, account: @credit_card, amount: 42.17, name: "Amazon")
+
+    assert_no_difference -> { Transfer.count } do
+      @family.auto_match_transfers!
+    end
+
+    assert_nil Transfer.find_by(inflow_transaction_id: dividend.entryable_id)
+    assert_nil Transfer.find_by(outflow_transaction_id: purchase.entryable_id)
+  end
+
+  test "does not auto-match a credit card refund with an investment outflow" do
+    investment = accounts(:investment)
+    outflow = create_transaction(date: Date.current, account: investment, amount: 88.40, name: "Investment cash out")
+    refund = create_transaction(date: Date.current, account: @credit_card, amount: -88.40, name: "Card refund")
+
+    assert_no_difference -> { Transfer.count } do
+      @family.auto_match_transfers!
+    end
+
+    assert_nil Transfer.find_by(outflow_transaction_id: outflow.entryable_id)
+    assert_nil Transfer.find_by(inflow_transaction_id: refund.entryable_id)
+  end
+
+  test "still auto-matches depository to credit card, depository to investment, and depository to depository" do
+    card_out = create_transaction(date: Date.current, account: @depository, amount: 61.11, name: "Card payment")
+    card_in = create_transaction(date: Date.current, account: @credit_card, amount: -61.11, name: "Payment received")
+    invest_out = create_transaction(date: Date.current, account: @depository, amount: 72.22, name: "Brokerage deposit")
+    invest_in = create_transaction(date: Date.current, account: accounts(:investment), amount: -72.22, name: "Contribution")
+    savings_out = create_transaction(date: Date.current, account: @depository, amount: 83.33, name: "Move to savings")
+    savings_in = create_transaction(date: Date.current, account: accounts(:connected), amount: -83.33, name: "From checking")
+
+    assert_difference -> { Transfer.count } => 3 do
+      @family.auto_match_transfers!
+    end
+
+    assert Transfer.exists?(inflow_transaction_id: card_in.entryable_id, outflow_transaction_id: card_out.entryable_id)
+    assert Transfer.exists?(inflow_transaction_id: invest_in.entryable_id, outflow_transaction_id: invest_out.entryable_id)
+    assert Transfer.exists?(inflow_transaction_id: savings_in.entryable_id, outflow_transaction_id: savings_out.entryable_id)
+  end
+
+  test "does not auto-match cross-currency investment and credit card transactions" do
+    load_exchange_prices
+    investment = accounts(:investment)
+    link_account!(investment)
+    link_account!(@credit_card)
+
+    dividend = create_transaction(date: Date.current, account: investment, amount: -100, name: "USD dividend")
+    purchase = create_transaction(date: Date.current, account: @credit_card, amount: 140, currency: "CAD", name: "CAD purchase")
+
+    assert_no_difference -> { Transfer.count } do
+      @family.auto_match_transfers!
+    end
+
+    assert_nil Transfer.find_by(inflow_transaction_id: dividend.entryable_id)
+    assert_nil Transfer.find_by(outflow_transaction_id: purchase.entryable_id)
+  end
+
+  test "manual transfer candidates still include investment and credit card pairs" do
+    investment = accounts(:investment)
+    dividend = create_transaction(date: Date.current, account: investment, amount: -55.55, name: "Dividend")
+    purchase = create_transaction(date: Date.current, account: @credit_card, amount: 55.55, name: "Store")
+
+    candidates = dividend.transaction.transfer_match_candidates
+    assert_includes candidates.map(&:outflow_transaction_id), purchase.entryable_id
   end
 
   # Moves between one Wise connection's balances are linked from Wise's own
