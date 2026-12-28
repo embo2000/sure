@@ -13,6 +13,42 @@ class RulesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "new rule form offers set transaction type" do
+    get new_rule_url(resource_type: "transaction")
+    assert_response :success
+
+    assert_select "select[name*='[action_type]'] option[value='set_transaction_kind']",
+                  text: I18n.t("rules.actions.set_transaction_kind.label")
+  end
+
+  test "creates a set transaction type rule" do
+    post rules_url, params: {
+      rule: {
+        name: "Mark card payments",
+        resource_type: "transaction",
+        conditions_attributes: {
+          "0" => {
+            condition_type: "transaction_name",
+            operator: "like",
+            value: "VISA PAYMENT"
+          }
+        },
+        actions_attributes: {
+          "0" => {
+            action_type: "set_transaction_kind",
+            value: "cc_payment"
+          }
+        }
+      }
+    }
+
+    rule = @user.family.rules.order("created_at DESC").first
+    assert_equal "set_transaction_kind", rule.actions.first.action_type
+    assert_equal "cc_payment", rule.actions.first.value
+    assert_equal "Credit card payment", rule.actions.first.value_display
+    assert_redirected_to confirm_rule_url(rule, reload_on_close: true)
+  end
+
   test "should get new with pre-filled name and action" do
     category = categories(:food_and_drink)
     get new_rule_url(

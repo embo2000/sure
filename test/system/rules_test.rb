@@ -163,6 +163,26 @@ class RulesTest < ApplicationSystemTestCase
     assert_equal [ tags(:one).id ], mine["tag_ids"]
   end
 
+  test "creates a set transaction type rule through the modal" do
+    visit new_rule_path(resource_type: "transaction")
+
+    within "dialog" do
+      fill_in I18n.t("rules.form.rule_name_placeholder"), with: "Visa payments"
+      click_on "Add condition"
+      find("[data-rules-target='conditionsList'] input[name$='[value]']").fill_in(with: "VISA PAYMENT")
+      click_on "Add action"
+      all("select[name*='[action_type]']").last.select(I18n.t("rules.actions.set_transaction_kind.label"))
+      all("select[name*='[value]']").last.select(I18n.t("rules.actions.transaction_kinds.cc_payment"))
+      click_on "Create Rule"
+    end
+
+    assert_text "Confirm changes"
+
+    rule = Rule.order(:created_at).last
+    assert_equal "set_transaction_kind", rule.actions.first.action_type
+    assert_equal "cc_payment", rule.actions.first.value
+  end
+
   test "creates a transaction rule through the modal with dynamically added condition and action" do
     visit new_rule_path(resource_type: "transaction")
 

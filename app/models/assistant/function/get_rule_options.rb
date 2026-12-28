@@ -79,7 +79,7 @@ class Assistant::Function::GetRuleOptions < Assistant::Function
       when "transaction_tag" then "tag id from get_tags"
       when "set_transaction_tags" then "array of tag ids from get_tags"
       when *MERCHANT_KEYS then "merchant id from get_merchants"
-      when "transaction_type", "set_investment_activity_label" then allowed_values(key)
+      when "transaction_type", "set_investment_activity_label", "set_transaction_kind" then allowed_values(key)
       when "transaction_amount" then "number (absolute amount, in the account's currency)"
       when "set_transaction_name" then "the new transaction name"
       else "text"

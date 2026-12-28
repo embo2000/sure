@@ -46,7 +46,8 @@ module Family::AutoTransferMatchable
     include_rejected: true,
     restrict_cross_currency_to_linked_accounts: false,
     require_common_writer: false,
-    exclude_same_wise_item: false
+    exclude_same_wise_item: false,
+    exclude_investment_credit_card_pairs: false
   )
     date_window = coerce_transfer_match_date_window!(date_window)
     exchange_rate_tolerance = coerce_transfer_match_exchange_rate_tolerance!(exchange_rate_tolerance)
@@ -67,6 +68,7 @@ module Family::AutoTransferMatchable
         restrict_cross_currency_to_linked_accounts:,
         require_common_writer:,
         exclude_same_wise_item:,
+        exclude_investment_credit_card_pairs:,
         lower_exchange_rate_bound: 1 - exchange_rate_tolerance,
         upper_exchange_rate_bound: 1 + exchange_rate_tolerance
       }
@@ -134,7 +136,12 @@ module Family::AutoTransferMatchable
       # links from Wise's own activity feed. Any other pair across them is a
       # coincidence (a GBP top-up "matching" a USD payout), so it is never
       # suggested here; the manual dialog still offers it.
-      exclude_same_wise_item: true
+      exclude_same_wise_item: true,
+      # Investment cash (dividends, distributions) is not a credit-card payment,
+      # even when a coincidental amount and date land inside the match window.
+      # The manual "match as transfer" dialog leaves this off so a user can
+      # still pair those legs if they ever need to.
+      exclude_investment_credit_card_pairs: true
     )
 
     # Track which transactions we've already matched to avoid duplicates
@@ -268,6 +275,19 @@ module Family::AutoTransferMatchable
       SQL
     end
 
+    # With :exclude_investment_credit_card_pairs, drops pairs that join an
+    # Investment account to a CreditCard account in either direction. Applied
+    # in both UNION branches. Only auto_match_transfers! sets it; the manual
+    # "match as transfer" dialog leaves it off.
+    def investment_credit_card_pair_condition_sql
+      <<~SQL.squish
+        (:exclude_investment_credit_card_pairs = FALSE OR NOT (
+          (inflow_accounts.accountable_type = 'Investment' AND outflow_accounts.accountable_type = 'CreditCard') OR
+          (inflow_accounts.accountable_type = 'CreditCard' AND outflow_accounts.accountable_type = 'Investment')
+        ))
+      SQL
+    end
+
     # With :exclude_same_wise_item, drops pairs whose two accounts are linked to
     # balances (WiseAccounts) of the same WiseItem. Applied in both UNION branches,
     # since two balances of one item may share a currency (a balance and its Jar)
@@ -388,6 +408,7 @@ module Family::AutoTransferMatchable
             (:filter_transaction_ids = FALSE OR inflow_candidates.entryable_id IN (:transaction_ids) OR outflow_candidates.entryable_id IN (:transaction_ids)) AND
             (:include_rejected = TRUE OR rejected_transfers.id IS NULL) AND
             #{same_wise_item_condition_sql} AND
+            #{investment_credit_card_pair_condition_sql} AND
             #{common_writer_condition_sql}
           UNION ALL
           SELECT
@@ -478,6 +499,7 @@ module Family::AutoTransferMatchable
               confirmed_routes.outflow_account_id IS NOT NULL
             ) AND
             #{same_wise_item_condition_sql} AND
+            #{investment_credit_card_pair_condition_sql} AND
             #{common_writer_condition_sql}
         ) transfer_match_candidates
         ORDER BY transfer_match_candidates.match_rank ASC, transfer_match_candidates.date_diff ASC
